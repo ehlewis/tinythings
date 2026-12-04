@@ -1,24 +1,13 @@
 #include <SPI.h>
-// base class GxEPD2_GFX can be used to pass references or pointers to the display instance as parameter, uses ~1.2k more code
-// enable GxEPD2_GFX base class
-#define ENABLE_GxEPD2_GFX 1
-#include <GxEPD2_BW.h>
+#include <math.h>
+#include "pins.h"
 #include "GxEPD2_display_selection_new_style.h"
 
-#include <Fonts/FreeMonoBold9pt7b.h>
-#include "BitmapDisplay.h"
-#include "TextDisplay.h"
-#include "DisplayFunctions.h"
-
-#include "time.h"
 #include <TimeLib.h>
-#include <string>
 #include <Wire.h>
 #include <DS3232RTC.h>
 
-#define EPAPER_W 200 // 250 for 2.13 inch e-ink
-#define EPAPER_H 200 // 122 for 2.13 inch e-ink
-#include <MoonImage.h>
+#include "MoonImage.h"
 #include "images/new_moon_cropped.h"
 #include "images/full_moon_cropped.h"
 #include "images/waxing_crescent_cropped.h"
@@ -29,69 +18,7 @@
 #include "images/third_quarter_cropped.h"
 
 
-BitmapDisplay bitmaps(display);
-
 DS3232RTC rtc;
-#define WAKE_PIN  D0 // connected to DS3231 INT/SQW
-
-#define EPD_CS    D1
-#define EPD_DC    D2
-#define EPD_RST   D9
-#define EPD_BUSY  D3
-#define EPD_SCK   D8 // epaper clk
-#define EPD_MOSI  D10 // epaper din
-
-#define EPD_MISO -1
-
-void clearScreen()
-{
-    display.firstPage();
-
-    do {
-        display.fillScreen(GxEPD_WHITE);
-    }
-    while (display.nextPage());
-}
-
-
-void draw_text(char* text)
-{
-  display.firstPage();
-  do
-  {
-    display.setTextColor(GxEPD_BLACK);
-    display.setFont(&FreeMonoBold9pt7b);
-    display.setCursor(0, 0);
-    display.println();
-    display.println(text);
-  }
-  while (display.nextPage());
-}
-
-void display_current_time()
-{
-  struct tm timeinfo;
-  if(!getLocalTime(&timeinfo)){
-    Serial.println("Failed to obtain time");
-    return;
-  }
-
-  char buffer[80];
-  strftime(buffer,sizeof(buffer),"%m-%d-%Y %H:%M:%S",&timeinfo);
-  std::string str(buffer);
-  const char* str_array = str.c_str();
-  Serial.println(str_array);
-  
-  Serial.println(str_array);
-  do
-  {
-    display.setTextColor(GxEPD_BLACK);
-    display.setFont(&FreeMonoBold9pt7b);
-    display.setCursor(0, 0);
-    display.println(str_array);
-  }
-  while (display.nextPage());
-}
 
 float get_moon_phase_rtc(tmElements_t dt){
     // Returns moon phase fraction (0 = new, 1 = full)
@@ -115,59 +42,51 @@ float get_moon_phase_rtc(tmElements_t dt){
 }
 
 extern const uint8_t new_moon_cropped_bits[] PROGMEM;
-MoonImage new_moon = {
+const MoonImage new_moon = {
     new_moon_cropped_bits,
-    96, 96,    // cropped width & height
-    77, 13     // offset to center
+    96, 96
 };
 
 extern const uint8_t waxing_crescent_cropped_bits[] PROGMEM;
-MoonImage waxing_crescent = {
+const MoonImage waxing_crescent = {
     waxing_crescent_cropped_bits,
-    94, 96,
-    77, 13
+    94, 96
 };
 
 extern const uint8_t first_quarter_cropped_bits[] PROGMEM;
-MoonImage first_quarter = {
+const MoonImage first_quarter = {
     first_quarter_cropped_bits,
-    95, 95,
-    77, 13
+    95, 95
 };
 
 extern const uint8_t waxing_gibbous_cropped_bits[] PROGMEM;
-MoonImage waxing_gibbous = {
+const MoonImage waxing_gibbous = {
     waxing_gibbous_cropped_bits,
-    95, 95,
-    77, 13
+    95, 95
 };
 
 extern const uint8_t full_moon_cropped_bits[] PROGMEM;
-MoonImage full_moon = {
+const MoonImage full_moon = {
     full_moon_cropped_bits,
-    95, 95,
-    77, 13
+    95, 95
 };
 
 extern const uint8_t waning_gibbous_cropped_bits[] PROGMEM;
-MoonImage waning_gibbous = {
+const MoonImage waning_gibbous = {
     waning_gibbous_cropped_bits,
-    95, 95,
-    77, 13
+    95, 95
 };
 
 extern const uint8_t third_quarter_cropped_bits[] PROGMEM;
-MoonImage third_quarter = {
+const MoonImage third_quarter = {
     third_quarter_cropped_bits,
-    95, 95,
-    77, 13
+    95, 95
 };
 
 extern const uint8_t waning_crescent_cropped_bits[] PROGMEM;
-MoonImage waning_crescent = {
+const MoonImage waning_crescent = {
     waning_crescent_cropped_bits,
-    95, 95,
-    77, 13
+    95, 95
 };
 
 void drawMoon(const MoonImage& img)
@@ -195,42 +114,8 @@ void drawMoon(const MoonImage& img)
 }
 
 
-void test_all_phases()
+void display_moon_phase(float p)
 {
-  drawMoon(waning_crescent);
-  draw_text("Waning Crescent");
-  delay(2000);
-
-  drawMoon(new_moon);
-  draw_text("New Moon");
-  delay(2000);
-
-  drawMoon(waxing_crescent);
-  draw_text("Waxing Crescent");
-  delay(2000);
-
-  drawMoon(waxing_gibbous);
-  draw_text("Waxing Gibbous");
-  delay(2000);
-
-  drawMoon(first_quarter);
-  draw_text("First Quarter");
-  delay(2000);
-
-  drawMoon(third_quarter);
-  draw_text("Third Quarter");
-  delay(2000);
-
-  drawMoon(full_moon);
-  draw_text("Full Moon");
-  delay(2000);
-
-  drawMoon(waxing_gibbous);
-  draw_text("Waning Gibbous");
-  delay(2000);
-}
-
-void display_moon_phase(float p) {
   /*
     Moon phase float:
     0.0         = New Moon
@@ -251,17 +136,12 @@ void display_moon_phase(float p) {
   else if (p < 0.72) drawMoon(waning_gibbous);
   else if (p < 0.78) drawMoon(third_quarter);
   else if (p <= 1) drawMoon(waning_crescent);
-  else{
+  else {
     Serial.print("Invalid moonphase value: ");
     Serial.println(p);
   }
 }
 
-
-bool rtcLostPower() {
-    byte status = rtc.readRTC(0x0F);     // DS3231/DS3232 status register
-    return bitRead(status, 7);           // bit 7 = OSF (Oscillator Stop Flag)
-}
 
 void parseCompileTime(tmElements_t &tm)
 {
@@ -284,9 +164,8 @@ void parseCompileTime(tmElements_t &tm)
 }
 
 
-void setESPAlarms(tmElements_t tmNow) {
-  // --------------------- Set Next Alarm ---------------------
-  // Example: 7:00 AM next day
+void setESPAlarms(const tmElements_t& tmNow) {
+  // Schedule the first occurrence of 7:00 AM after the current RTC time.
   tmElements_t alarmTime = tmNow;
   alarmTime.Hour = 7;
   alarmTime.Minute = 0;
@@ -330,41 +209,33 @@ void setup()
   Serial.println("Boot");
   Serial.println("======================");
 
-  //SPI.begin(EPD_SCK, EPD_MISO, EPD_MOSI, EPD_CS);
-  SPI.begin(D8, -1, D10, D1);
+  SPI.begin(EPD_SCK, EPD_MISO, EPD_MOSI, EPD_CS);
   
   display.init(115200, true, 2, false); // USE THIS for Waveshare boards with "clever" reset circuit, 2ms reset pulse
 
-  // Start I2C for DS3231 on GPIO 25 (SDA) and GPIO 26 (SCL) for esp32-wroom
-  // Wire.begin(25, 26);
-  
-  // Start I2C for DS3231 on GPIO 25 (SDA) and GPIO 26 (SCL) for esp32-xiao
-  Wire.begin(D4, D5);
+  Wire.begin(RTC_SDA, RTC_SCL);
 
   pinMode(WAKE_PIN, INPUT_PULLUP);
   rtc.begin();
 
   tmElements_t tmNow;
-  rtc.read(tmNow); // try to read the time
-
-  if (tmNow.Year == 0) {
-      Serial.println("RTC not found or not responding!");
-      return;
+  if (!rtc.read(tmNow)) {
+    Serial.println("RTC not found or not responding!");
+    return;
   }
 
   Serial.println("Checking RTC");
 
-  if (rtc.oscStopped()) {
+  if (rtc.oscStopped(true)) {
     Serial.println("RTC lost power. Setting time from compile time.");
-    tmElements_t tm;
-    parseCompileTime(tm);
-    rtc.write(tm);
+    parseCompileTime(tmNow);
+    rtc.write(tmNow);
   
     Serial.println(__DATE__);
     Serial.println(__TIME__);
     Serial.println("RTC written.");
   }
-  else{
+  else {
     Serial.println("RTC OK, clock running.");
   }
 
@@ -412,4 +283,3 @@ void setup()
   display.hibernate();
   esp_deep_sleep_start();
 }
-

@@ -1,148 +1,102 @@
+# Angry Moon for XIAO ESP32-C6
 
-## About
-My e-ink board is a WaveShare 2.13 inch. On the flex ribbon cable we can see a marking of "FPC-A002 20.04.08"
+Angry Moon is a low-power moon-phase display built around a Seeed Studio XIAO ESP32-C6, a DS3232 RTC, and a Waveshare 1.54-inch monochrome e-paper module (200 x 200). It calculates the current lunar phase from the RTC date, renders a matching bitmap, schedules the next update, and enters deep sleep.
 
-The RTC module is a DS3232
+## Hardware
 
-I am compiling in Arduino with the preset: ESP32-WROOM-DA Module
+| Component | Model |
+| --- | --- |
+| Microcontroller | Seeed Studio XIAO ESP32-C6 |
+| Display | Waveshare 1.54-inch E-Ink Display Module, 200 x 200, monochrome |
+| Display controller | Good Display GDEY0154D67 / SSD1681 |
+| Real-time clock | DS3232 |
 
-## Hardware setup
+The display configuration is intentionally limited to `GxEPD2_154_GDEY0154D67`; other GxEPD2 display selections have been removed from this project.
 
+## Wiring
 
-Cable Connections (XIAO)
-|ESP32     | Harness Color  | e-ink | RTC |
-|----------|----------------|-------|-----|
-|3v3       | Grey           | VCC   | VCC |
-|GND       | Brown          | GND   | GND |
-|23        | Blue           | DIN   |     |
-|18        | Yellow         | CLK   |     |
-|5         | Orange         | CS    |     |
-|TX2/GPIO17| Green          | DC    |     |
-|RX2/GPIO16| White          | RST   |     |
-|D4        | Purple         | BUSY  |     |
-|D33       |                |       | SQW |
-|D26       |                |       | SCL |
-|D25       |                |       | SDA |
+All pin assignments live in [pins.h](./pins.h).
 
+| XIAO ESP32-C6 pin | Connected device | Signal |
+| --- | --- | --- |
+| 3V3 | e-paper, DS3232 | VCC |
+| GND | e-paper, DS3232 | GND |
+| D0 | DS3232 | INT/SQW |
+| D1 | e-paper | CS |
+| D2 | e-paper | DC |
+| D3 | e-paper | BUSY |
+| D4 | DS3232 | SDA |
+| D5 | DS3232 | SCL |
+| D8 | e-paper | CLK |
+| D9 | e-paper | RST |
+| D10 | e-paper | DIN |
 
+The e-paper module does not use MISO; `EPD_MISO` is set to `-1`.
 
+## Software setup
 
-## Libraries:
-- Adafruit_BusIO
-- Adafruit_GFX_Library
-- GxEPD2
-- ArduinoJson
+Open [angrymoon_xiao.ino](./angrymoon_xiao.ino) in Arduino IDE and select the XIAO ESP32-C6 board. Install these libraries through Library Manager:
 
+- `GxEPD2`
+- `DS3232RTC`
+- `Time` by Michael Margolis (`TimeLib.h`)
+- `Adafruit GFX Library` and its `Adafruit BusIO` dependency
 
-## Image generation
+Build and upload the sketch. Keep the USB serial monitor at `115200` baud to view startup diagnostics, RTC status, date, calculated phase fraction, and the next scheduled wake time.
 
-https://github.com/ZinggJM/GxEPD2/tree/master
+## Daily operation
 
-GxEPD2_Example.ino
+On every boot or RTC alarm wake-up, the firmware:
 
-line 200 of GxEPD2_display_selection.h
-GxEPD2_BW<GxEPD2_213_GDEY0213B74, GxEPD2_213_GDEY0213B74::HEIGHT> display(GxEPD2_213_GDEY0213B74(/*CS=5*/ SS, /*DC=*/ 17, /*RST=*/ 16, /*BUSY=*/ 4)); // GDEY0213B74 122x250, SSD1680, (FPC-A002 20.04.08)
+1. Initializes SPI, the e-paper display, I2C, and the DS3232.
+2. Restores the DS3232 from the sketch compile time if its oscillator-stop flag indicates that it lost power.
+3. Calculates the lunar phase from the RTC date.
+4. Draws one of eight stored moon-phase bitmaps, centered on the 200 x 200 display.
+5. Programs DS3232 alarm 1 for the next 7:00 AM wake-up.
+6. Hibernates the display and puts the ESP32 into deep sleep.
 
+The DS3232 `INT/SQW` output pulls low for the alarm and wakes the XIAO through `D0`.
 
-Original display: 250 × 122
-Original XBM: 250 x 122
+## Moon phases
 
+The phase calculation selects these images from the [images/](./images/) folder:
 
-### Export as XBitmap
+- New Moon
+- Waxing Crescent
+- First Quarter
+- Waxing Gibbous
+- Full Moon
+- Waning Gibbous
+- Third Quarter
+- Waning Crescent
 
-Cropped image: 94 × 94
-Cropped left offset: 76
-Cropped top offset: 15
+The phase thresholds and bitmap definitions are in [angrymoon_xiao.ino](./angrymoon_xiao.ino). Each image is a monochrome XBM-style header stored in program memory.
 
-At this stage it is time to export one of our XBitmaps: the one with with the black data.
+## Display configuration
 
-Open the Export dialog by selecting File -> Export As... To save as an XBitmap image, enter a filename with the .xbm extension.
+[GxEPD2_display_selection_new_style.h](./GxEPD2_display_selection_new_style.h) creates the sole display instance with the `GxEPD2_154_GDEY0154D67` driver. It is configured for the Waveshare module's reset circuit using a 2 ms reset pulse:
 
-Be aware that the name you choose here will determine the name of the image in the code later on. A good name for our example image might be  parrot_black.xbm.
+```cpp
+display.init(115200, true, 2, false);
+```
 
-After pressing Export, another "Export Image as XBM" dialog will appear. No changes are needed here, and you can click Export to continue.
+If the connected panel has a different controller or revision, verify its part number before changing the selected GxEPD2 driver.
 
-The XBitmap format only needs slight modification to be used with Adafruit_GFX.
+## Adding or replacing moon artwork
 
-The .xbm extension needs to be changed to .h (Note: this step is not required if you are using an alternative Arduino IDE such as vs-code). Place the XBitmap file (now with .h ending) in the same directory as your .ino file and it should appear in the Arduino IDE.
+1. Create a monochrome 1-bit image for the 200 x 200 display.
+2. Export it as XBM and change the extension to `.h`.
+3. Ensure the image byte array is declared with `PROGMEM` so it stays in flash.
+4. Add the header to [images/](./images/) and define a corresponding `MoonImage` entry in [angrymoon_xiao.ino](./angrymoon_xiao.ino).
+5. Update `display_moon_phase()` to select the new artwork.
 
-Inside this .h file, the data type of the "image bits array" needs to be changed. Add 
-`PROGMEM const` 
-before the static unsigned char xxxx_bits[] = { part. This step specifies that the XBitmap data must be stored in the flash memory space, not in the valuable SRAM space. This is a requirement of the drawXBitmap() method.
-
-You can now include your xbitmap files as a headers
-
-#include "parrot_black.h"
-Whenever your are ready, you can draw them with the drawXBitmap() method.
-
-Here, we are drawing from the top left corner (0,0), with the width and height that are automatically set in our XBM .h file
-
-panel.fillScreen(panel.WHITE);
-panel.drawXBitmap(0, 0, parrot_black_bits, parrot_black_width, panel.BLACK);
-
-
-Since we have an offset for these images we need to Embed these offsets in a struct
-
-Define a structure for each cropped bitmap:
-`
-struct MoonImage {
-    const uint8_t* data;     // PROGMEM bitmap
-    uint16_t width;
-    uint16_t height;
-    int16_t offsetX;
-    int16_t offsetY;
-};
-`
-
-Then define one per phase:
-
-extern const uint8_t waxing_crescent_bits[] PROGMEM;
-`
-MoonImage waxing_crescent = {
-    waxing_crescent_bits,
-    96, 96,    // cropped width & height
-    77, 13     // offset to center
-};
-`
-and then draw it
-`
-void drawMoon(const MoonImage& img)
-{
-    display.firstPage();
-    do {
-        display.fillScreen(GxEPD_WHITE);
-
-        int16_t x = (EPAPER_W - img.width) / 2 + img.offsetX;
-        int16_t y = (EPAPER_H - img.height) / 2 + img.offsetY;
-
-        display.drawXBitmap(x, y, img.data, img.width, img.height, GxEPD_BLACK);
-    }
-    while (display.nextPage());
-}
-`
-
-
-## Useful links
-
-https://github.com/todd-herbert/heltec-eink-modules/blob/main/docs/XBitmapTutorial/3color.md
-
-https://forum.arduino.cc/t/gxepd-gxepd2-h-bitmapformat-need-info-in-order-to-make-my-own-images/1193845/3
-
-
-
+`drawMoon()` centers each bitmap using its declared width and height, so cropped phase images do not need fixed screen offsets.
 
 ## Troubleshooting
 
-Do NOT call http.getString() before http.getStream() or getStream() will be empty and fail with DeserializationError::EmptyInput
-
-If you build unsucessfully and get odd errors such as 
-
-\Wificonfiguration.c:2:
-\Wificonfiguration.h:7:1: error: unknown type name 'class'
-\Wificonfiguration.h:7:25: error: expected '=', ',', ';', 'asm' or '__attribute__' before '{' token
-\Wificonfiguration.c:3:18: error: expected '=', ',', ';', 'asm' or '__attribute__' before ':' token
-\Wificonfiguration.c:8:18: error: expected '=', ',', ';', 'asm' or '__attribute__' before ':' token
-
-It may be looking at a .c file which no longer exists but is cached. remove the temp cache directory which will be somewhere around /private/var/folders/qn/1115z7gx3qs12msnxk8310fh0000gn/T
-You can see where is storing this by finding an #include in the arduino app and hovering over it. It will show where the cache is 
-
+| Symptom | Check |
+| --- | --- |
+| RTC is reset after upload | The sketch writes its compile date and time when the DS3232 oscillator-stop flag is set. Rebuild immediately before uploading if accurate initial time matters. |
+| `RTC not found or not responding!` | Check DS3232 power, ground, and the `D4`/`D5` SDA/SCL connections. |
+| Display stays blank or does not refresh | Check e-paper power and the `CS`, `DC`, `BUSY`, `RST`, `CLK`, and `DIN` wiring against the table above. |
+| The board does not wake the next day | Confirm that DS3232 `INT/SQW` is connected to `D0` and that the RTC alarm is visible in the serial output. |
