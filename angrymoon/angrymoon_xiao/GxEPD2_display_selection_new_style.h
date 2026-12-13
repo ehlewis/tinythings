@@ -3,7 +3,7 @@
 #include <GxEPD2_BW.h>
 #include "pins.h"
 
-constexpr uint16_t MAX_DISPLAY_BUFFER_SIZE = 65536;
+constexpr uint32_t MAX_DISPLAY_BUFFER_SIZE = 65536UL;
 #define MAX_HEIGHT(EPD) \
   (EPD::HEIGHT <= MAX_DISPLAY_BUFFER_SIZE / (EPD::WIDTH / 8) \
     ? EPD::HEIGHT \

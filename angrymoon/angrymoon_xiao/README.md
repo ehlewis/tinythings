@@ -1,6 +1,6 @@
 # Angry Moon for XIAO ESP32-C6
 
-Angry Moon is a low-power moon-phase display built around a Seeed Studio XIAO ESP32-C6, a DS3232 RTC, and a Waveshare 1.54-inch monochrome e-paper module (200 x 200). It calculates the current lunar phase from the RTC date, renders a matching bitmap, schedules the next update, and enters deep sleep.
+Angry Moon is a low-power moon-phase display built around a Seeed Studio XIAO ESP32-C6, an RV-3028-C7 RTC, and a Waveshare 1.54-inch monochrome e-paper module (200 x 200). It calculates the current lunar phase from the RTC date, renders a matching bitmap, schedules the next update, and enters deep sleep.
 
 ## Hardware
 
@@ -9,7 +9,7 @@ Angry Moon is a low-power moon-phase display built around a Seeed Studio XIAO ES
 | Microcontroller | Seeed Studio XIAO ESP32-C6 |
 | Display | Waveshare 1.54-inch E-Ink Display Module, 200 x 200, monochrome |
 | Display controller | Good Display GDEY0154D67 / SSD1681 |
-| Real-time clock | DS3232 |
+| Real-time clock | RV-3028-C7 |
 
 The display configuration is intentionally limited to `GxEPD2_154_GDEY0154D67`; other GxEPD2 display selections have been removed from this project.
 
@@ -19,14 +19,14 @@ All pin assignments live in [pins.h](./pins.h).
 
 | XIAO ESP32-C6 pin | Connected device | Signal |
 | --- | --- | --- |
-| 3V3 | e-paper, DS3232 | VCC |
-| GND | e-paper, DS3232 | GND |
-| D0 | DS3232 | INT/SQW |
+| 3V3 | e-paper, RV-3028-C7 | VCC |
+| GND | e-paper, RV-3028-C7 | GND |
+| D0 | RV-3028-C7 | INT |
 | D1 | e-paper | CS |
 | D2 | e-paper | DC |
 | D3 | e-paper | BUSY |
-| D4 | DS3232 | SDA |
-| D5 | DS3232 | SCL |
+| D4 | RV-3028-C7 | SDA |
+| D5 | RV-3028-C7 | SCL |
 | D8 | e-paper | CLK |
 | D9 | e-paper | RST |
 | D10 | e-paper | DIN |
@@ -38,24 +38,30 @@ The e-paper module does not use MISO; `EPD_MISO` is set to `-1`.
 Open [angrymoon_xiao.ino](./angrymoon_xiao.ino) in Arduino IDE and select the XIAO ESP32-C6 board. Install these libraries through Library Manager:
 
 - `GxEPD2`
-- `DS3232RTC`
+- `RTC_RV-3028-C7_Arduino_Library` version `2.1.0` from [constiko/RV-3028_C7-Arduino_Library](https://github.com/constiko/RV-3028_C7-Arduino_Library)
 - `Time` by Michael Margolis (`TimeLib.h`)
 - `Adafruit GFX Library` and its `Adafruit BusIO` dependency
 
 Build and upload the sketch. Keep the USB serial monitor at `115200` baud to view startup diagnostics, RTC status, date, calculated phase fraction, and the next scheduled wake time.
 
+### Initial RTC time
+
+On first launch, the sketch sets the RV-3028-C7 from the Arduino compile date and time when its power/battery-switch status flags indicate that the clock needs initialization. Later boots and alarm wake-ups preserve the RTC's current time. Build immediately before the first upload if the initial time needs to be accurate.
+
+To intentionally initialize the RTC again, remove its backup power or use the RV-3028-C7 reset/status controls so its power/battery-switch flags are set.
+
 ## Daily operation
 
 On every boot or RTC alarm wake-up, the firmware:
 
-1. Initializes SPI, the e-paper display, I2C, and the DS3232.
-2. Restores the DS3232 from the sketch compile time if its oscillator-stop flag indicates that it lost power.
+1. Initializes SPI, the e-paper display, I2C, and the RV-3028-C7.
+2. On the first launch or after RTC power loss, writes the sketch compile time to the RV-3028-C7 when its status flags require initialization.
 3. Calculates the lunar phase from the RTC date.
 4. Draws one of eight stored moon-phase bitmaps, centered on the 200 x 200 display.
-5. Programs DS3232 alarm 1 for the next 7:00 AM wake-up.
+5. Programs the RV-3028-C7 daily alarm for the next 7:00 AM wake-up.
 6. Hibernates the display and puts the ESP32 into deep sleep.
 
-The DS3232 `INT/SQW` output pulls low for the alarm and wakes the XIAO through `D0`.
+The RV-3028-C7 `INT` output pulls low for the alarm and wakes the XIAO through `D0`.
 
 ## Moon phases
 
@@ -80,6 +86,8 @@ The phase thresholds and bitmap definitions are in [angrymoon_xiao.ino](./angrym
 display.init(115200, true, 2, false);
 ```
 
+The display page buffer is limited to 65536 bytes. `MAX_DISPLAY_BUFFER_SIZE` must remain a 32-bit value; storing `65536` in a 16-bit integer wraps it to zero and creates a display instance with a zero-height page. That causes a panic inside `display.nextPage()`.
+
 If the connected panel has a different controller or revision, verify its part number before changing the selected GxEPD2 driver.
 
 ## Adding or replacing moon artwork
@@ -96,7 +104,8 @@ If the connected panel has a different controller or revision, verify its part n
 
 | Symptom | Check |
 | --- | --- |
-| RTC is reset after upload | The sketch writes its compile date and time when the DS3232 oscillator-stop flag is set. Rebuild immediately before uploading if accurate initial time matters. |
-| `RTC not found or not responding!` | Check DS3232 power, ground, and the `D4`/`D5` SDA/SCL connections. |
+| RTC is reset after upload | The sketch sets the RTC only when the RV-3028-C7 power/battery-switch status flags require initialization. Rebuild immediately before the first upload if accurate initial time matters. |
+| `RTC not found or not responding!` | Check RV-3028-C7 power, ground, and the `D4`/`D5` SDA/SCL connections. |
 | Display stays blank or does not refresh | Check e-paper power and the `CS`, `DC`, `BUSY`, `RST`, `CLK`, and `DIN` wiring against the table above. |
-| The board does not wake the next day | Confirm that DS3232 `INT/SQW` is connected to `D0` and that the RTC alarm is visible in the serial output. |
+| Panic reports `GxEPD2_BW<..., 0>::nextPage()` | Check that `MAX_DISPLAY_BUFFER_SIZE` in [GxEPD2_display_selection_new_style.h](./GxEPD2_display_selection_new_style.h) is declared as `uint32_t`, not `uint16_t`. Clear the Arduino build cache and recompile. |
+| The board does not wake the next day | Confirm that RV-3028-C7 `INT` is connected to `D0` and that the RTC alarm is visible in the serial output. |

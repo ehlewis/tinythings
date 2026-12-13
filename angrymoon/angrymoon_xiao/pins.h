@@ -1,6 +1,6 @@
 #pragma once
 
-#define WAKE_PIN D0  // DS3232 INT/SQW
+#define WAKE_PIN D0  // RV-3028-C7 INT
 
 #define EPD_CS D1
 #define EPD_DC D2

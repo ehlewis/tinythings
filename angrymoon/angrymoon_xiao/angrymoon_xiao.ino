@@ -5,7 +5,7 @@
 
 #include <TimeLib.h>
 #include <Wire.h>
-#include <DS3232RTC.h>
+#include <RV-3028-C7.h>
 
 #include "MoonImage.h"
 #include "images/new_moon_cropped.h"
@@ -18,7 +18,13 @@
 #include "images/third_quarter_cropped.h"
 
 
-DS3232RTC rtc;
+RV3028 rtc;
+
+void checkpoint(const char *message)
+{
+  Serial.println(message);
+  Serial.flush();
+}
 
 float get_moon_phase_rtc(tmElements_t dt){
     // Returns moon phase fraction (0 = new, 1 = full)
@@ -179,8 +185,14 @@ void setESPAlarms(const tmElements_t& tmNow) {
   tmElements_t nextAlarm;
   breakTime(tAlarm, nextAlarm);
 
-  rtc.setAlarm(DS3232RTC::ALM1_MATCH_HOURS, nextAlarm.Second, nextAlarm.Minute, nextAlarm.Hour, 0);
-  rtc.alarmInterrupt(DS3232RTC::ALARM_1, true);
+  // RV-3028 alarm mode 4 matches hours and minutes once per day.
+  rtc.enableAlarmInterrupt(
+      nextAlarm.Minute,
+      nextAlarm.Hour,
+      0,
+      false,
+      4
+  );
 
   // Wake ESP32 on EXT1 when INT pin goes low
   esp_sleep_enable_ext1_wakeup(1ULL << WAKE_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
@@ -204,39 +216,73 @@ void setup()
   Serial.begin(115200);
   delay(2000);
 
-  Serial.println();
-  Serial.println("======================");
-  Serial.println("Boot");
-  Serial.println("======================");
+  checkpoint("Boot");
 
+  checkpoint("Before SPI/display initialization");
   SPI.begin(EPD_SCK, EPD_MISO, EPD_MOSI, EPD_CS);
   
   display.init(115200, true, 2, false); // USE THIS for Waveshare boards with "clever" reset circuit, 2ms reset pulse
+  checkpoint("After SPI/display initialization");
 
   Wire.begin(RTC_SDA, RTC_SCL);
+  checkpoint("After I2C initialization");
 
   pinMode(WAKE_PIN, INPUT_PULLUP);
-  rtc.begin();
-
-  tmElements_t tmNow;
-  if (!rtc.read(tmNow)) {
+  checkpoint("Before RTC begin");
+  if (!rtc.begin(Wire, true, true, true)) {
     Serial.println("RTC not found or not responding!");
     return;
   }
+  checkpoint("After RTC begin");
 
-  Serial.println("Checking RTC");
+  tmElements_t tmNow;
+  checkpoint("Before RTC updateTime");
+  if (!rtc.updateTime()) {
+    Serial.println("RTC not found or not responding!");
+    return;
+  }
+  checkpoint("After RTC updateTime");
 
-  if (rtc.oscStopped(true)) {
-    Serial.println("RTC lost power. Setting time from compile time.");
+  tmNow.Second = rtc.getSeconds();
+  tmNow.Minute = rtc.getMinutes();
+  tmNow.Hour = rtc.getHours();
+  tmNow.Wday = rtc.getWeekday() + 1; // TimeLib uses Sunday = 1.
+  tmNow.Day = rtc.getDate();
+  tmNow.Month = rtc.getMonth();
+  tmNow.Year = CalendarYrToTm(rtc.getYear());
+
+  checkpoint("Checking RTC status");
+
+  const uint8_t rtcStatus = rtc.status();
+  const bool rtcNeedsInitialization =
+      (rtcStatus & (1 << STATUS_BSF)) ||
+      (rtcStatus & (1 << STATUS_PORF));
+  rtc.clearInterrupts();
+  checkpoint("After RTC status handling");
+
+  if (rtcNeedsInitialization) {
+    Serial.println("RTC needs initialization. Setting from compile time.");
     parseCompileTime(tmNow);
-    rtc.write(tmNow);
+    tmNow.Wday = weekday(makeTime(tmNow)) - 1; // RV-3028 uses Sunday = 0.
+    if (!rtc.setTime(
+        tmNow.Second,
+        tmNow.Minute,
+        tmNow.Hour,
+        tmNow.Wday,
+        tmNow.Day,
+        tmNow.Month,
+        tmNow.Year + 1970
+    )) {
+      Serial.println("RTC time write failed.");
+      return;
+    }
   
     Serial.println(__DATE__);
     Serial.println(__TIME__);
-    Serial.println("RTC written.");
+    checkpoint("RTC written");
   }
   else {
-    Serial.println("RTC OK, clock running.");
+    Serial.println("RTC already initialized; keeping existing time.");
   }
 
   Serial.print("Date: ");
@@ -246,19 +292,15 @@ void setup()
   Serial.print(" ");
   Serial.println(tmNow.Day);
 
-  rtc.setAlarm(DS3232RTC::ALM1_MATCH_HOURS, 0, 0, 0, 0); // clear
-  rtc.setAlarm(DS3232RTC::ALM2_MATCH_HOURS, 0, 0, 0, 0);
-  rtc.alarmInterrupt(DS3232RTC::ALARM_1, false);
-  rtc.alarmInterrupt(DS3232RTC::ALARM_2, false);
-  rtc.alarm(DS3232RTC::ALARM_1);
-  rtc.alarm(DS3232RTC::ALARM_2);
+  rtc.disableAlarmInterrupt();
+  rtc.clearAlarmInterruptFlag();
 
 
   float current_moonphase = get_moon_phase_rtc(tmNow);
 
-  Serial.println("Displaying moon");
+  checkpoint("Displaying moon");
   display_moon_phase(current_moonphase);
-  Serial.println("Drew moon");
+  checkpoint("Drew moon");
 
   Serial.print("Moon phase fraction: ");
   Serial.println(current_moonphase);
@@ -277,9 +319,10 @@ void setup()
   Serial.println(tmNow.Second);
 
   setESPAlarms(tmNow);
+  checkpoint("After alarm setup");
 
   delay(5000); // ensure display finishes
-  Serial.println("Going to sleep...");
+  checkpoint("Going to sleep");
   display.hibernate();
   esp_deep_sleep_start();
 }
